@@ -131,6 +131,8 @@ Expected input checks:
 
 The exact high/medium/low counts depend on the model response.
 
+The Main workflow processes leads sequentially with a 15-second delay. The Groq HTTP nodes also retry temporary failures, which keeps the full sample batch within common free-plan rate limits.
+
 ### 7. Test the webhook
 
 Publish the Main workflow, then run:
@@ -177,14 +179,14 @@ For the 60–90 second video, show the business problem, start one run, show the
 
 - The included websites are local fixtures, so the demo is stable but it does not prove difficult real-world scraping.
 - JavaScript-rendered sites, bot protection, and robots policies need a production scraping design.
-- The current worker concurrency is five. Groq Free plan rate limits can cause some leads to fail during a large batch; add throttling or retries before production use.
+- The included sequential loop is intentionally conservative for Groq's free plan. Production throughput should be tuned to the active model's current rate limits.
 - Airtable field names must match the templates exactly.
 - The error workflow must be published; n8n does not run Error Trigger during manual tests.
 - No email sending, personal-data discovery, CRM integration, or custom frontend is included.
 
 ## Later
 
-- Add rate-limit retries and a dead-letter review flow.
+- Add a dead-letter review flow for failures that remain after retries.
 - Add an optional Telegram run notification.
 - Replace local fixtures with an approved production scraping service.
 - Add automated evaluation for score quality and opener grounding.
