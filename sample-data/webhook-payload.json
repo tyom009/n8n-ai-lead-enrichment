@@ -1,0 +1,19 @@
+{
+  "leads": [
+    {
+      "company_name": "Northstar Analytics",
+      "website_url": "http://northstar.test",
+      "contact_name": "Maya Stone",
+      "email": "maya@northstar.test",
+      "country": "Canada"
+    },
+    {
+      "company_name": "HarborFlow CRM",
+      "website_url": "http://harborflow.test",
+      "contact_name": "Noah Reed",
+      "email": "noah@harborflow.test",
+      "country": "United Kingdom"
+    }
+  ]
+}
+

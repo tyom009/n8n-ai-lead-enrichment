@@ -1,0 +1,8 @@
+.env
+.DS_Store
+n8n_data/
+postgres_data/
+redis_data/
+demo-output/
+*.log
+

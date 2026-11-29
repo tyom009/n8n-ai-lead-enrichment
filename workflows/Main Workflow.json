@@ -1,0 +1,349 @@
+{
+  "name": "Lead Enrichment - Main",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "81360b55-aa92-41ca-87e9-d8ae860f5b0c",
+      "name": "Run Sample CSV"
+    },
+    {
+      "parameters": {
+        "fileSelector": "/files/leads.csv",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        224,
+        0
+      ],
+      "id": "3210fd2d-45c6-498c-8e82-0de30faf9995",
+      "name": "Read Sample Leads CSV"
+    },
+    {
+      "parameters": {
+        "options": {
+          "headerRow": true
+        }
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        448,
+        0
+      ],
+      "id": "ef62fcf6-78d5-4b98-9a9e-a649d5c826f1",
+      "name": "Extract CSV Rows"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-enrichment",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        448,
+        288
+      ],
+      "id": "c0deb790-2934-4882-8a3c-84cfc3c289eb",
+      "name": "Receive Leads Webhook",
+      "webhookId": "lead-enrichment-demo"
+    },
+    {
+      "parameters": {
+        "jsCode": "const incoming = $input.all();\nconst rows = [];\nfor (const item of incoming) {\n  const value = item.json || {};\n  const body = value.body || value;\n  const candidates = Array.isArray(body.leads) ? body.leads : (Array.isArray(body) ? body : [body]);\n  for (const candidate of candidates) rows.push(candidate);\n}\nfunction clean(value) { return String(value ?? '').trim(); }\nfunction normalizeUrl(value) {\n  let url = clean(value);\n  if (!url) return '';\n  if (!/^https?:\\/\\//i.test(url)) url = 'http://' + url;\n  return url\n    .replace(/[?#].*$/, '')\n    .replace(/\\/$/, '');\n}\nfunction rootDomain(url) {\n  return String(url || '')\n    .replace(/^https?:\\/\\//i, '')\n    .split('/')[0]\n    .split(':')[0]\n    .toLowerCase()\n    .replace(/^www\\./, '');\n}\nconst normalized = rows.map((row, index) => {\n  const website_url = normalizeUrl(row.website_url || row.website || row.url);\n  return {\n    company_name: clean(row.company_name || row.company || row.name),\n    website_url,\n    root_domain: rootDomain(website_url),\n    contact_name: clean(row.contact_name || row.contact || row.full_name),\n    email: clean(row.email).toLowerCase(),\n    country: clean(row.country),\n    source_row: index + 1,\n  };\n}).filter(row => row.company_name || row.website_url || row.email);\nconst seenEmails = new Set();\nconst seenDomains = new Set();\nconst unique = [];\nlet duplicates = 0;\nfor (const lead of normalized) {\n  const duplicateEmail = lead.email && seenEmails.has(lead.email);\n  const duplicateDomain = lead.root_domain && seenDomains.has(lead.root_domain);\n  if (duplicateEmail || duplicateDomain) {\n    duplicates++;\n    continue;\n  }\n  if (lead.email) seenEmails.add(lead.email);\n  if (lead.root_domain) seenDomains.add(lead.root_domain);\n  unique.push(lead);\n}\nconst run_id = 'run_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);\nconst run_started_at = new Date().toISOString();\nreturn unique.map((lead, index) => ({\n  json: {\n    ...lead,\n    run_id,\n    run_started_at,\n    source_count: normalized.length,\n    duplicates_removed: duplicates,\n    unique_count: unique.length,\n    lead_number: index + 1,\n  },\n  pairedItem: { item: Math.min(index, Math.max(0, incoming.length - 1)) },\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        704,
+        144
+      ],
+      "id": "7ad5402c-db25-4a86-92bb-c10436f69e14",
+      "name": "Normalize and Deduplicate Leads"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "lead-enrichment-processor",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/hkQnIl8CYizfXlmn",
+          "cachedResultName": "Lead Enrichment - Processor"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1184,
+        144
+      ],
+      "id": "2d1627c5-d03a-4dd8-acdb-ec33d862d4de",
+      "name": "Process Each Lead"
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = $input.all().map(item => item.json);\nconst first = results[0] || {};\nconst countTier = tier => results.filter(r => String(r.tier || '').toLowerCase() === tier).length;\nconst totalTokens = results.reduce((sum, r) => sum + Number(r.total_tokens || 0), 0);\nconst totalCost = results.reduce((sum, r) => sum + Number(r.estimated_cost_usd || 0), 0);\nconst failed = results.filter(r => r.processing_status === 'failed').length;\nconst websiteFailures = results.filter(r => r.website_ok === false).length;\nconst processed = results.length - failed;\nreturn [{\n  json: {\n    run_id: first.run_id || ('run_' + Date.now()),\n    started_at: first.run_started_at || new Date().toISOString(),\n    finished_at: new Date().toISOString(),\n    leads_received: Number(first.source_count || results.length),\n    duplicates_removed: Number(first.duplicates_removed || 0),\n    processed,\n    failed,\n    website_failures: websiteFailures,\n    high_count: countTier('high'),\n    medium_count: countTier('medium'),\n    low_count: countTier('low'),\n    total_tokens: totalTokens,\n    estimated_cost_usd: Number(totalCost.toFixed(6)),\n    cost_per_lead_usd: processed ? Number((totalCost / processed).toFixed(6)) : 0,\n    airtable_base_id: first.config?.airtable_base_id || 'appCHANGE_ME',\n    runs_table: first.config?.runs_table || 'Runs',\n    results,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1408,
+        -32
+      ],
+      "id": "38d6c44e-928b-4ea7-90cb-84532d68eae0",
+      "name": "Calculate Run Summary"
+    },
+    {
+      "parameters": {
+        "jsCode": "const summary = $json;\nconst fields = {\n  'Run ID': summary.run_id,\n  'Started At': summary.started_at,\n  'Finished At': summary.finished_at,\n  'Leads Received': summary.leads_received,\n  'Duplicates Removed': summary.duplicates_removed,\n  'Processed': summary.processed,\n  'Failed': summary.failed,\n  'Website Failures': summary.website_failures,\n  'High Count': summary.high_count,\n  'Medium Count': summary.medium_count,\n  'Low Count': summary.low_count,\n  'Total Tokens': summary.total_tokens,\n  'Estimated Cost USD': summary.estimated_cost_usd,\n  'Cost Per Lead USD': summary.cost_per_lead_usd,\n};\nreturn [{json: {\n  ...summary,\n  airtable_url: 'https://api.airtable.com/v0/' + summary.airtable_base_id + '/' + encodeURIComponent(summary.runs_table),\n  airtable_body: {records: [{fields}]},\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1888,
+        144
+      ],
+      "id": "24396969-acbb-4b87-82be-12a2d7f68aa2",
+      "name": "Prepare Run Record"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.airtable_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify($json.airtable_body) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2128,
+        144
+      ],
+      "id": "945c170e-129e-4852-80b5-7a87f83acfa5",
+      "name": "Save Run Summary to Airtable",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "airtable-pat-placeholder",
+          "name": "Airtable PAT"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const prepared = $('Prepare Run Record').item.json;\nconst response = $json;\nconst status = Number(response.statusCode || 200);\nreturn [{json: {\n  run_id: prepared.run_id,\n  leads_received: prepared.leads_received,\n  duplicates_removed: prepared.duplicates_removed,\n  processed: prepared.processed,\n  failed: prepared.failed,\n  website_failures: prepared.website_failures,\n  high_count: prepared.high_count,\n  medium_count: prepared.medium_count,\n  low_count: prepared.low_count,\n  total_tokens: prepared.total_tokens,\n  estimated_cost_usd: prepared.estimated_cost_usd,\n  cost_per_lead_usd: prepared.cost_per_lead_usd,\n  airtable_run_saved: status >= 200 && status < 300 && !response.error,\n  airtable_status: status,\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2368,
+        144
+      ],
+      "id": "4f7592f0-6352-47db-9ca5-4555a70137cd",
+      "name": "Return Run Summary"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        928,
+        144
+      ],
+      "id": "27f73831-174e-4ff3-a6dc-3e2a88048965",
+      "name": "Process Leads Sequentially"
+    },
+    {
+      "parameters": {
+        "amount": 15
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1408,
+        144
+      ],
+      "id": "f6c6b655-ba8c-4173-b622-ffa7958ffcbe",
+      "name": "Wait Between Leads",
+      "webhookId": "711e6497-0ca0-4e6c-ac4f-6b26714a38d6"
+    }
+  ],
+  "connections": {
+    "Run Sample CSV": {
+      "main": [
+        [
+          {
+            "node": "Read Sample Leads CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Sample Leads CSV": {
+      "main": [
+        [
+          {
+            "node": "Extract CSV Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract CSV Rows": {
+      "main": [
+        [
+          {
+            "node": "Normalize and Deduplicate Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Receive Leads Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize and Deduplicate Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize and Deduplicate Leads": {
+      "main": [
+        [
+          {
+            "node": "Process Leads Sequentially",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Each Lead": {
+      "main": [
+        [
+          {
+            "node": "Wait Between Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Run Summary": {
+      "main": [
+        [
+          {
+            "node": "Prepare Run Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Run Record": {
+      "main": [
+        [
+          {
+            "node": "Save Run Summary to Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Run Summary to Airtable": {
+      "main": [
+        [
+          {
+            "node": "Return Run Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Leads Sequentially": {
+      "main": [
+        [
+          {
+            "node": "Calculate Run Summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Process Each Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait Between Leads": {
+      "main": [
+        [
+          {
+            "node": "Process Leads Sequentially",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "error-logger",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "versionId": "00000000-0000-4000-8000-000000000001",
+  "id": "lead-enrichment-main",
+  "tags": [],
+  "pinData": {}
+}

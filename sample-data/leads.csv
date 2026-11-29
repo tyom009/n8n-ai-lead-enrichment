@@ -1,0 +1,26 @@
+company_name,website_url,contact_name,email,country
+Northstar Analytics,http://northstar.test,Maya Stone,maya@northstar.test,Canada
+HarborFlow CRM,http://harborflow.test,Noah Reed,noah@harborflow.test,United Kingdom
+AtlasOps Cloud,http://atlasops.test,Lina Park,lina@atlasops.test,United States
+BrightForge AI,http://brightforge.test,Owen Hart,owen@brightforge.test,Germany
+CedarHR,http://cedarhr.test,Sofia Lane,sofia@cedarhr.test,Netherlands
+LedgerLane,http://ledgerlane.test,Arman Vale,arman@ledgerlane.test,Armenia
+PixelPilot,http://pixelpilot.test,Emma Cole,emma@pixelpilot.test,France
+QuarryIQ,http://quarryiq.test,Leo Grant,leo@quarryiq.test,Australia
+RelayDesk,http://relaydesk.test,Nina Brooks,nina@relaydesk.test,Ireland
+SummitERP,http://summiterp.test,Eli Ward,eli@summiterp.test,United States
+VerdantFleet,http://verdantfleet.test,Ada Moss,ada@verdantfleet.test,Sweden
+LumenLearn,http://lumenlearn.test,Milo Fox,milo@lumenlearn.test,Finland
+NovaShield,http://novashield.test,Iris Bell,iris@novashield.test,Estonia
+CraftCart,http://craftcart.test,Theo King,theo@craftcart.test,Spain
+EchoSupport,http://echosupport.test,Zoe West,zoe@echosupport.test,Canada
+OrbitLegal,http://orbitlegal.test,Max Gray,max@orbitlegal.test,United Kingdom
+MeadowHealth,http://meadowhealth.test,Eva Wood,eva@meadowhealth.test,Denmark
+PrismWorks,http://prismworks.test,Sam Lake,sam@prismworks.test,Portugal
+BluePeak,http://bluepeak.test,Mia Snow,mia@bluepeak.test,Norway
+TerraBuild,http://terrabuild.test,Ian Rose,ian@terrabuild.test,New Zealand
+Broken Beacon,http://broken-beacon.test,Ava North,ava@broken-beacon.test,Canada
+Missing Metric,http://missing-metric.test,Jon Hill,jon@missing-metric.test,United States
+Northstar Analytics Duplicate,http://northstar.test,Maya Stone,maya.duplicate@northstar.test,Canada
+AtlasOps Cloud Duplicate,http://atlasops.test,Lina Park,lina@atlasops.test,United States
+CraftCart Duplicate,http://craftcart.test,Theo King,theo.duplicate@craftcart.test,Spain

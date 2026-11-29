@@ -1,0 +1,131 @@
+name: n8n-lead-enrichment
+
+x-n8n-common: &n8n-common
+  image: docker.n8n.io/n8nio/n8n:${N8N_VERSION}
+  restart: unless-stopped
+  environment: &n8n-environment
+    DB_TYPE: postgresdb
+    DB_POSTGRESDB_HOST: postgres
+    DB_POSTGRESDB_PORT: 5432
+    DB_POSTGRESDB_DATABASE: ${POSTGRES_DB}
+    DB_POSTGRESDB_USER: ${POSTGRES_USER}
+    DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD}
+    EXECUTIONS_MODE: queue
+    QUEUE_BULL_REDIS_HOST: redis
+    QUEUE_BULL_REDIS_PORT: 6379
+    N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+    GENERIC_TIMEZONE: ${GENERIC_TIMEZONE}
+    TZ: ${GENERIC_TIMEZONE}
+    N8N_HOST: ${N8N_HOST}
+    N8N_PORT: 5678
+    N8N_PROTOCOL: ${N8N_PROTOCOL}
+    N8N_SECURE_COOKIE: "false"
+    N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+    N8N_RESTRICT_FILE_ACCESS_TO: /files
+    EXECUTIONS_DATA_SAVE_ON_ERROR: all
+    EXECUTIONS_DATA_SAVE_ON_SUCCESS: all
+    EXECUTIONS_DATA_PRUNE: "true"
+    EXECUTIONS_DATA_MAX_AGE: 168
+  volumes:
+    - n8n_data:/home/node/.n8n
+    - ./sample-data:/files:ro
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  demo-sites:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    volumes:
+      - ./demo-sites/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./demo-sites/html:/usr/share/nginx/html:ro
+    networks:
+      default:
+        aliases:
+          - northstar.test
+          - harborflow.test
+          - atlasops.test
+          - brightforge.test
+          - cedarhr.test
+          - ledgerlane.test
+          - pixelpilot.test
+          - quarryiq.test
+          - relaydesk.test
+          - summiterp.test
+          - verdantfleet.test
+          - lumenlearn.test
+          - novashield.test
+          - craftcart.test
+          - echosupport.test
+          - orbitlegal.test
+          - meadowhealth.test
+          - prismworks.test
+          - bluepeak.test
+          - terrabuild.test
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/health >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  n8n:
+    <<: *n8n-common
+    ports:
+      - "${N8N_HOST_PORT}:5678"
+    environment:
+      <<: *n8n-environment
+      OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      demo-sites:
+        condition: service_healthy
+
+  n8n-worker:
+    <<: *n8n-common
+    command: worker --concurrency=5
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      demo-sites:
+        condition: service_healthy
+
+volumes:
+  n8n_data:
+  postgres_data:
+  redis_data:
+

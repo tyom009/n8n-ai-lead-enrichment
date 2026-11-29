@@ -1,0 +1,738 @@
+{
+  "name": "Lead Enrichment - Processor",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        800,
+        320
+      ],
+      "id": "341e6592-0c8f-478a-9afe-1bbf0f6bbd04",
+      "name": "Receive Lead from Main"
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $json;\nlet domain = String(lead.root_domain || '').trim().toLowerCase();\nif (!domain && lead.website_url) {\n  domain = String(lead.website_url)\n    .replace(/^https?:\\/\\//i, '')\n    .split('/')[0]\n    .split(':')[0]\n    .toLowerCase()\n    .replace(/^www\\./, '');\n}\nconst identity = domain || String(lead.email || lead.company_name || 'unknown').toLowerCase();\nconst lead_id = identity.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || ('lead-' + Date.now());\nreturn [{json: {\n  ...lead,\n  root_domain: domain,\n  lead_id,\n  config: {\n    product_value: 'We build reliable AI and workflow automations that remove repetitive operations work for growing B2B teams.',\n    ideal_customer: 'A B2B company with 20-300 employees, a clear digital product or operations process, and repeated manual work that can be automated.',\n    tone: 'Specific, helpful, confident, and not pushy. Use plain English.',\n    high_fit_min_score: 7,\n    model: 'openai/gpt-oss-20b',\n    input_cost_per_million: 0,\n    output_cost_per_million: 0,\n    airtable_base_id: 'app1HUb4LVYicbCbF',\n    leads_table: 'Leads',\n    error_table: 'Error Log',\n    runs_table: 'Runs',\n  },\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1024,
+        320
+      ],
+      "id": "27b704f3-5697-4679-b949-389c742541d0",
+      "name": "Project Config and Safe Lead ID"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.website_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1248,
+        320
+      ],
+      "id": "6233faa3-e9e4-4ac1-9a62-b64c5948d4e6",
+      "name": "Fetch Company Website",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $('Project Config and Safe Lead ID').item.json;\nconst response = $json || {};\nconst statusCode = Number(response.statusCode || response.status || (response.error ? 0 : 200));\nconst rawBody = typeof response.body === 'string'\n  ? response.body\n  : (typeof response.data === 'string' ? response.data : '');\nconst errorText = response.error?.message || response.message || '';\nconst website_ok = statusCode >= 200 && statusCode < 400 && rawBody.length > 0 && !response.error;\nfunction decode(text) {\n  return text\n    .replace(/&nbsp;/gi, ' ')\n    .replace(/&amp;/gi, '&')\n    .replace(/&quot;/gi, '\"')\n    .replace(/&#39;/gi, \"'\")\n    .replace(/&lt;/gi, '<')\n    .replace(/&gt;/gi, '>');\n}\nfunction capture(pattern) {\n  const match = rawBody.match(pattern);\n  return match ? decode(match[1].replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim()) : '';\n}\nconst website_title = capture(/<title[^>]*>([\\s\\S]*?)<\\/title>/i);\nconst website_headline = capture(/<h1[^>]*>([\\s\\S]*?)<\\/h1>/i);\nconst descriptionMatch = rawBody.match(/<meta[^>]+name=[\"']description[\"'][^>]+content=[\"']([^\"']*)[\"'][^>]*>/i)\n  || rawBody.match(/<meta[^>]+content=[\"']([^\"']*)[\"'][^>]+name=[\"']description[\"'][^>]*>/i);\nconst website_description = descriptionMatch ? decode(descriptionMatch[1].trim()) : '';\nconst website_text = decode(rawBody\n  .replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')\n  .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/\\s+/g, ' ')\n  .trim()).slice(0, 6000);\nreturn [{json: {\n  ...lead,\n  website_ok,\n  website_status: statusCode,\n  website_title,\n  website_headline,\n  website_description,\n  website_text: website_ok ? website_text : '',\n  error_type: website_ok ? '' : 'website_fetch_failed',\n  error_message: website_ok ? '' : (errorText || ('Website returned status ' + statusCode)),\n  error_node: 'Fetch Company Website',\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1456,
+        320
+      ],
+      "id": "afaca75a-582e-4745-8c95-2585d30f1647",
+      "name": "Extract Website Facts"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition",
+              "leftValue": "={{ $json.website_ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        320
+      ],
+      "id": "ce09f2dd-2943-4deb-b1a4-e45d003d5bf8",
+      "name": "Website Available?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "error-logger-workflow",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/zbIH4x9E6iH8ywcr",
+          "cachedResultName": "Lead Enrichment - Error Logger"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1904,
+        464
+      ],
+      "id": "ad447294-370b-4c10-bbea-aba83280156c",
+      "name": "Log Website Error"
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $json;\nconst context = {\n  company_name: lead.company_name,\n  country: lead.country,\n  website_url: lead.website_url,\n  website_headline: lead.website_headline,\n  website_description: lead.website_description,\n  website_text: lead.website_text,\n};\nconst schema = {\n  type: 'object',\n  additionalProperties: false,\n  properties: {\n    industry: {type: 'string'},\n    size_estimate: {type: 'string'},\n    summary: {type: 'string'},\n    score: {type: 'integer', minimum: 1, maximum: 10},\n    reason: {type: 'string'},\n  },\n  required: ['industry', 'size_estimate', 'summary', 'score', 'reason'],\n};\nreturn [{json: {\n  ...lead,\n  score_started_ms: Date.now(),\n  llm_request: {\n    model: lead.config.model,\n    messages: [\n      {role: 'system', content: 'You analyze B2B leads. Use only the supplied facts. Do not invent details. A score of 7-10 means high fit, 4-6 medium fit, and 1-3 low fit. Keep every string concise. Return only valid JSON matching the requested schema.'},\n      {role: 'user', content: 'Ideal customer:\\n' + lead.config.ideal_customer + '\\n\\nLead data:\\n' + JSON.stringify(context) + '\\n\\nRequired JSON schema:\\n' + JSON.stringify(schema)},\n    ],\n    response_format: {type: 'json_object'},\n  },\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2128,
+        320
+      ],
+      "id": "de6d93f5-8f07-4350-9399-4ab0347f85ec",
+      "name": "Prepare AI Score Request"
+    },
+    {
+      "parameters": {
+        "jsCode": "const prepared = $('Prepare AI Score Request').item.json;\nconst wrapper = $json || {};\nconst body = wrapper.body || wrapper;\nconst status = Number(wrapper.statusCode || (body.error ? 400 : 200));\nlet text = body.choices?.[0]?.message?.content || '';\nlet parsed = null;\nlet processing_error = '';\ntry {\n  if (status < 200 || status >= 300 || body.error || wrapper.error) {\n    throw new Error(body.error?.message || wrapper.error?.message || ('Groq status ' + status));\n  }\n  parsed = JSON.parse(text);\n} catch (error) {\n  processing_error = 'Scoring failed: ' + error.message;\n  parsed = {industry: '', size_estimate: '', summary: '', score: 1, reason: processing_error};\n}\nconst score = Math.max(1, Math.min(10, Number(parsed.score || 1)));\nconst tier = score >= prepared.config.high_fit_min_score ? 'high' : (score >= 4 ? 'medium' : 'low');\nconst usage = body.usage || {};\nconst input_tokens = Number(usage.input_tokens || usage.prompt_tokens || 0);\nconst output_tokens = Number(usage.output_tokens || usage.completion_tokens || 0);\nconst scoring_cost = (input_tokens / 1000000 * prepared.config.input_cost_per_million)\n  + (output_tokens / 1000000 * prepared.config.output_cost_per_million);\nreturn [{json: {\n  ...prepared,\n  industry: String(parsed.industry || ''),\n  size_estimate: String(parsed.size_estimate || ''),\n  summary: String(parsed.summary || ''),\n  score,\n  tier,\n  score_reason: String(parsed.reason || ''),\n  input_tokens,\n  output_tokens,\n  total_tokens: input_tokens + output_tokens,\n  estimated_cost_usd: Number(scoring_cost.toFixed(6)),\n  scoring_latency_ms: Date.now() - prepared.score_started_ms,\n  processing_error,\n  error_type: processing_error ? 'groq_scoring_failed' : prepared.error_type,\n  error_message: processing_error || prepared.error_message,\n  error_node: processing_error ? 'Score Lead with Groq' : prepared.error_node,\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2832,
+        320
+      ],
+      "id": "cb74982b-2c99-4424-aba7-1f5280dbcf50",
+      "name": "Validate Score and Calculate Cost"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition",
+              "leftValue": "={{ !$json.processing_error }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3072,
+        320
+      ],
+      "id": "59c6cd2e-750d-4c14-a2c3-c19607f4f3c8",
+      "name": "Scoring Successful?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "error-logger-workflow",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/zbIH4x9E6iH8ywcr",
+          "cachedResultName": "Lead Enrichment - Error Logger"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        3312,
+        496
+      ],
+      "id": "414bac24-cea9-4657-8c71-b56a1955eeee",
+      "name": "Log Scoring Error"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition",
+              "leftValue": "={{ $json.score }}",
+              "rightValue": 7,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3312,
+        256
+      ],
+      "id": "5e314c23-6901-4c11-b140-716f743b79ef",
+      "name": "High Fit Score?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $json;\nconst schema = {\n  type: 'object',\n  additionalProperties: false,\n  properties: {\n    direct_pitch: {type: 'string'},\n    curiosity_question: {type: 'string'},\n  },\n  required: ['direct_pitch', 'curiosity_question'],\n};\nconst facts = {\n  company_name: lead.company_name,\n  headline: lead.website_headline,\n  description: lead.website_description,\n  summary: lead.summary,\n  score_reason: lead.score_reason,\n};\nreturn [{json: {\n  ...lead,\n  opener_started_ms: Date.now(),\n  llm_request: {\n    model: lead.config.model,\n    messages: [\n      {role: 'system', content: 'Write two short B2B opening lines. Each line must reference a specific supplied website fact. Do not invent facts. No greeting, no subject line, no hype. ' + lead.config.tone + ' Return only valid JSON matching the requested schema.'},\n      {role: 'user', content: 'Our service:\\n' + lead.config.product_value + '\\n\\nCompany facts:\\n' + JSON.stringify(facts) + '\\n\\nRequired JSON schema:\\n' + JSON.stringify(schema)},\n    ],\n    response_format: {type: 'json_object'},\n  },\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3552,
+        160
+      ],
+      "id": "687ea5c0-c398-4c9b-86ec-716d2814061d",
+      "name": "Prepare Personalized Openers Request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify($json.llm_request) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3792,
+        160
+      ],
+      "id": "4a60bf51-7739-448e-bc65-8d13f4ac1b10",
+      "name": "Generate Personalized Openers",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "groq-api-placeholder",
+          "name": "Groq API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const prepared = $('Prepare Personalized Openers Request').item.json;\nconst wrapper = $json || {};\nconst body = wrapper.body || wrapper;\nconst status = Number(wrapper.statusCode || (body.error ? 400 : 200));\nlet text = body.choices?.[0]?.message?.content || '';\nlet parsed = null;\nlet processing_error = '';\ntry {\n  if (status < 200 || status >= 300 || body.error || wrapper.error) {\n    throw new Error(body.error?.message || wrapper.error?.message || ('Groq status ' + status));\n  }\n  parsed = JSON.parse(text);\n} catch (error) {\n  processing_error = 'Opener generation failed: ' + error.message;\n  parsed = {direct_pitch: '', curiosity_question: ''};\n}\nconst usage = body.usage || {};\nconst input_tokens = Number(usage.input_tokens || usage.prompt_tokens || 0);\nconst output_tokens = Number(usage.output_tokens || usage.completion_tokens || 0);\nconst openerCost = (input_tokens / 1000000 * prepared.config.input_cost_per_million)\n  + (output_tokens / 1000000 * prepared.config.output_cost_per_million);\nreturn [{json: {\n  ...prepared,\n  opener_direct: String(parsed.direct_pitch || ''),\n  opener_curiosity: String(parsed.curiosity_question || ''),\n  input_tokens: Number(prepared.input_tokens || 0) + input_tokens,\n  output_tokens: Number(prepared.output_tokens || 0) + output_tokens,\n  total_tokens: Number(prepared.total_tokens || 0) + input_tokens + output_tokens,\n  estimated_cost_usd: Number((Number(prepared.estimated_cost_usd || 0) + openerCost).toFixed(6)),\n  opener_latency_ms: Date.now() - prepared.opener_started_ms,\n  processing_error,\n  error_type: processing_error ? 'groq_opener_failed' : prepared.error_type,\n  error_message: processing_error || prepared.error_message,\n  error_node: processing_error ? 'Generate Personalized Openers' : prepared.error_node,\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4032,
+        160
+      ],
+      "id": "98e94080-8b5b-4ec1-b0ee-0211eb21b2c7",
+      "name": "Validate Openers and Add Cost"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition",
+              "leftValue": "={{ !$json.processing_error }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4272,
+        160
+      ],
+      "id": "6f4818b1-0685-4e88-8ea4-8f09230354f6",
+      "name": "Openers Successful?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "error-logger-workflow",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/zbIH4x9E6iH8ywcr",
+          "cachedResultName": "Lead Enrichment - Error Logger"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        4480,
+        320
+      ],
+      "id": "135f59d5-b0e6-47d9-8698-15629dd7c0cd",
+      "name": "Log Opener Error"
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $json;\nconst failed = Boolean(lead.processing_error);\nconst completed_at = new Date().toISOString();\nconst fields = {\n  'Lead ID': lead.lead_id,\n  'Company': lead.company_name,\n  'Website': lead.website_url,\n  'Root Domain': lead.root_domain,\n  'Contact Name': lead.contact_name,\n  'Email': lead.email,\n  'Country': lead.country,\n  'Industry': lead.industry || '',\n  'Size Estimate': lead.size_estimate || '',\n  'Website Headline': lead.website_headline || '',\n  'Description': lead.website_description || '',\n  'Summary': lead.summary || '',\n  'Score': Number(lead.score || 1),\n  'Tier': lead.tier || 'low',\n  'Score Reason': lead.score_reason || '',\n  'Direct Pitch': lead.tier === 'high' ? (lead.opener_direct || '') : '',\n  'Curiosity Question': lead.tier === 'high' ? (lead.opener_curiosity || '') : '',\n  'Website OK': Boolean(lead.website_ok),\n  'Tokens': Number(lead.total_tokens || 0),\n  'Estimated Cost USD': Number(lead.estimated_cost_usd || 0),\n  'Run ID': lead.run_id,\n  'Processed At': completed_at,\n};\nreturn [{json: {\n  ...lead,\n  opener_direct: lead.tier === 'high' ? (lead.opener_direct || '') : '',\n  opener_curiosity: lead.tier === 'high' ? (lead.opener_curiosity || '') : '',\n  completed_at,\n  processing_status: failed ? 'failed' : 'completed',\n  airtable_url: 'https://api.airtable.com/v0/' + lead.config.airtable_base_id + '/' + encodeURIComponent(lead.config.leads_table),\n  airtable_body: {\n    performUpsert: {fieldsToMergeOn: ['Lead ID']},\n    records: [{fields}],\n  },\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4720,
+        256
+      ],
+      "id": "edd88bfe-41da-48ee-9a18-3af086e5dda4",
+      "name": "Finalize Lead and Build Airtable Upsert"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $json.airtable_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify($json.airtable_body) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4960,
+        256
+      ],
+      "id": "643343ef-163c-482e-b7ee-25aec0d847d3",
+      "name": "Upsert Lead in Airtable",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "airtable-pat-placeholder",
+          "name": "Airtable PAT"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $('Finalize Lead and Build Airtable Upsert').item.json;\nconst response = $json || {};\nconst status = Number(response.statusCode || (response.error ? 0 : 200));\nreturn [{json: {\n  ...lead,\n  airtable_saved: status >= 200 && status < 300 && !response.error,\n  airtable_status: status,\n  llm_request: undefined,\n  airtable_body: undefined,\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5200,
+        256
+      ],
+      "id": "ee8729fd-0fe2-4dce-823f-c8f1f67a11fe",
+      "name": "Return Enriched Lead"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify($json.llm_request) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2592,
+        320
+      ],
+      "id": "c7ac810b-5568-48d9-b1b3-26cab2c0b8d4",
+      "name": "Score Lead with Groq",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "groq-api-placeholder",
+          "name": "Groq API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Receive Lead from Main": {
+      "main": [
+        [
+          {
+            "node": "Project Config and Safe Lead ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Project Config and Safe Lead ID": {
+      "main": [
+        [
+          {
+            "node": "Fetch Company Website",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Company Website": {
+      "main": [
+        [
+          {
+            "node": "Extract Website Facts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Website Facts": {
+      "main": [
+        [
+          {
+            "node": "Website Available?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Website Available?": {
+      "main": [
+        [
+          {
+            "node": "Prepare AI Score Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Website Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Website Error": {
+      "main": [
+        [
+          {
+            "node": "Prepare AI Score Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare AI Score Request": {
+      "main": [
+        [
+          {
+            "node": "Score Lead with Groq",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Score and Calculate Cost": {
+      "main": [
+        [
+          {
+            "node": "Scoring Successful?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scoring Successful?": {
+      "main": [
+        [
+          {
+            "node": "High Fit Score?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Scoring Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Scoring Error": {
+      "main": [
+        [
+          {
+            "node": "Finalize Lead and Build Airtable Upsert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High Fit Score?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Personalized Openers Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finalize Lead and Build Airtable Upsert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Personalized Openers Request": {
+      "main": [
+        [
+          {
+            "node": "Generate Personalized Openers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Personalized Openers": {
+      "main": [
+        [
+          {
+            "node": "Validate Openers and Add Cost",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Openers and Add Cost": {
+      "main": [
+        [
+          {
+            "node": "Openers Successful?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Openers Successful?": {
+      "main": [
+        [
+          {
+            "node": "Finalize Lead and Build Airtable Upsert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Opener Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Opener Error": {
+      "main": [
+        [
+          {
+            "node": "Finalize Lead and Build Airtable Upsert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finalize Lead and Build Airtable Upsert": {
+      "main": [
+        [
+          {
+            "node": "Upsert Lead in Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Lead in Airtable": {
+      "main": [
+        [
+          {
+            "node": "Return Enriched Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score Lead with Groq": {
+      "main": [
+        [
+          {
+            "node": "Validate Score and Calculate Cost",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "error-logger",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "00000000-0000-4000-8000-000000000002",
+  "id": "lead-enrichment-processor",
+  "tags": [],
+  "pinData": {}
+}

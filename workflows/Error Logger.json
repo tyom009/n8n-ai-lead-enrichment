@@ -1,0 +1,172 @@
+{
+  "name": "Lead Enrichment - Error Logger",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -660,
+        -100
+      ],
+      "id": "logger-sub-trigger",
+      "name": "Receive Processing Error"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        -660,
+        120
+      ],
+      "id": "logger-error-trigger",
+      "name": "Catch Workflow Failure"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json || {};\nconst isWorkflowError = Boolean(raw.execution || raw.trigger);\nconst execution = raw.execution || {};\nconst trigger = raw.trigger || {};\nconst workflow = raw.workflow || {};\nconst message = raw.error_message\n  || execution.error?.message\n  || trigger.error?.message\n  || trigger.error?.cause?.message\n  || 'Unknown workflow error';\nconst normalized = {\n  timestamp: new Date().toISOString(),\n  run_id: raw.run_id || '',\n  lead_id: raw.lead_id || '',\n  company_name: raw.company_name || '',\n  website_url: raw.website_url || '',\n  error_type: raw.error_type || (isWorkflowError ? 'workflow_failure' : 'processing_error'),\n  error_message: String(message),\n  error_node: raw.error_node || execution.lastNodeExecuted || trigger.error?.node?.name || '',\n  workflow_name: workflow.name || (isWorkflowError ? 'Unknown workflow' : 'Lead Enrichment - Processor'),\n  execution_id: execution.id || '',\n  execution_url: execution.url || '',\n};\nreturn [{json: {\n  ...raw,\n  normalized_error: normalized,\n  config: raw.config || {\n    airtable_base_id: 'appCHANGE_ME',\n    error_table: 'Error Log',\n  },\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -400,
+        0
+      ],
+      "id": "logger-normalize",
+      "name": "Normalize Error Details"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $json;\nconst error = item.normalized_error;\nconst fields = {\n  'Timestamp': error.timestamp,\n  'Run ID': error.run_id,\n  'Lead ID': error.lead_id,\n  'Company': error.company_name,\n  'Website': error.website_url,\n  'Error Type': error.error_type,\n  'Error Message': error.error_message,\n  'Node': error.error_node,\n  'Workflow': error.workflow_name,\n  'Execution ID': error.execution_id,\n  'Execution URL': error.execution_url,\n};\nreturn [{json: {\n  ...item,\n  airtable_url: 'https://api.airtable.com/v0/' + item.config.airtable_base_id + '/' + encodeURIComponent(item.config.error_table || 'Error Log'),\n  airtable_body: {records: [{fields}]},\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        0
+      ],
+      "id": "logger-prepare",
+      "name": "Prepare Error Log Record"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.airtable_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify($json.airtable_body) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        80,
+        0
+      ],
+      "id": "logger-airtable",
+      "name": "Write Error to Airtable",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "airtable-pat-placeholder",
+          "name": "Airtable PAT"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const original = $('Prepare Error Log Record').item.json;\nconst response = $json || {};\nconst status = Number(response.statusCode || (response.error ? 0 : 200));\nconst result = {...original};\ndelete result.airtable_body;\ndelete result.airtable_url;\nreturn [{json: {\n  ...result,\n  error_logged: status >= 200 && status < 300 && !response.error,\n  error_log_status: status,\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        0
+      ],
+      "id": "logger-return",
+      "name": "Return Original Lead"
+    }
+  ],
+  "connections": {
+    "Receive Processing Error": {
+      "main": [
+        [
+          {
+            "node": "Normalize Error Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catch Workflow Failure": {
+      "main": [
+        [
+          {
+            "node": "Normalize Error Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Error Details": {
+      "main": [
+        [
+          {
+            "node": "Prepare Error Log Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Error Log Record": {
+      "main": [
+        [
+          {
+            "node": "Write Error to Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Error to Airtable": {
+      "main": [
+        [
+          {
+            "node": "Return Original Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "00000000-0000-4000-8000-000000000003",
+  "id": "error-logger",
+  "tags": [],
+  "pinData": {}
+}
